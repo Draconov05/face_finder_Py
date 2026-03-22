@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Face Finder - Web Client</title>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; background: #222; color: white; margin-top: 30px; }
+        video { border: 2px solid #555; border-radius: 8px; width: 100%; max-width: 640px; background: #000; }
+        button { margin-top: 20px; padding: 12px 24px; font-size: 16px; cursor: pointer; background: #4CAF50; color: white; border: none; border-radius: 5px; font-weight: bold; }
+        button:hover { background: #45a049; }
+        #result { margin-top: 20px; padding: 15px; background: #333; display: inline-block; text-align: left; border-radius: 8px; min-width: 300px; max-width: 640px; overflow-x: auto;}
+        .controls { margin-top: 15px; }
+        input[type="text"] { padding: 12px; font-size: 16px; border-radius: 5px; border: 1px solid #ccc; width: 220px; margin-right: 10px; }
+        pre { margin: 0; color: #a5d6ff; }
+    </style>
+</head>
+<body>
+    <h2>Face Finder - Cliente Web</h2>
+    <p>Permita o acesso à câmera no navegador para testar.</p>
+    
+    <!-- Elemento de vídeo onde a webcam será exibida -->
+    <video id="video" autoplay playsinline></video>
+    <br>
+    
+    <div class="controls">
+        <button id="captureBtn" style="background: #FF9800;">🔍 Analisar Rosto</button>
+        <br><br>
+        <input type="text" id="userName" placeholder="Digite seu nome aqui">
+        <button id="registerBtn">➕ Cadastrar Nova Face</button>
+    </div>
+    <br>
+    <div id="result">Aguardando ação...</div>
+
+    <script>
+        const video = document.getElementById('video');
+        const captureBtn = document.getElementById('captureBtn');
+        const registerBtn = document.getElementById('registerBtn');
+        const userNameInput = document.getElementById('userName');
+        const resultDiv = document.getElementById('result');
+
+        // 1. Solicita acesso à webcam do usuário via navegador
+        navigator.mediaDevices.getUserMedia({ video: true })
+            .then(stream => {
+                video.srcObject = stream;
+            })
+            .catch(err => {
+                console.error("Erro ao acessar a câmera: ", err);
+                resultDiv.innerHTML = "Erro ao acessar a câmera. Verifique as permissões do navegador.";
+            });
+
+        // 2. Quando o botão é clicado, tira a foto e envia para a API
+        captureBtn.addEventListener('click', () => {
+            // Usamos um canvas invisível em memória para tirar um "print" do vídeo
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const context = canvas.getContext('2d');
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            resultDiv.innerHTML = "Enviando imagem para a API...";
+
+            // Converte a imagem do canvas para arquivo JPEG e faz o POST para o FastAPI
+            canvas.toBlob(blob => {
+                const formData = new FormData();
+                formData.append('file', blob, 'webcam_capture.jpg');
+
+                fetch('http://localhost:8000/detect-faces/', {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => response.json())
+                .then(data => {
+                    resultDiv.innerHTML = `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                })
+                .catch(error => {
+                    console.error('Erro:', error);
+                    resultDiv.innerHTML = "<span style='color: #ff6b6b;'>Erro ao conectar com a API. Certifique-se de que o uvicorn está rodando.</span>";
+                });
+            }, 'image/jpeg', 0.9);
+        });
+
+        // 3. Quando o botão de cadastrar é clicado, pega o nome e envia para a API
+        registerBtn.addEventListener('click', () => {
+            const name = userNameInput.value.trim();
+            if (!name) {
+                alert("Por favor, digite um nome antes de cadastrar uma nova face.");
+                return;
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const context = canvas.getContext('2d');
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            resultDiv.innerHTML = "Cadastrando face no banco de dados...";
+
+            canvas.toBlob(blob => {
+                const formData = new FormData();
+                formData.append('file', blob, 'webcam_capture.jpg');
+                formData.append('name', name); // Adiciona o campo de nome no form-data
+
+                fetch('http://localhost:8000/register-face/', {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => response.json())
+                .then(data => {
+                    resultDiv.innerHTML = `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+                    if (data.message) userNameInput.value = ''; // Limpa o input se deu sucesso
+                })
+                .catch(error => {
+                    resultDiv.innerHTML = "<span style='color: #ff6b6b;'>Erro ao conectar com a API.</span>";
+                });
+            }, 'image/jpeg', 0.9);
+        });
+    </script>
+</body>
+</html>
